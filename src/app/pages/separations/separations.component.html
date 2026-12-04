@@ -114,6 +114,7 @@
  <app-separation-profile-action-dialog [isOpen]="duplicateFileDialogOpen" mode="duplicate-file"
   [initialProfileName]="duplicateFileProfileName" [hasSeparationFile]="true"
   [existingFileName]="duplicateFileExistingName" [existingStyleCodes]="duplicateFileExistingStyles"
+  [existingPosition]="duplicateFileExistingPosition" [positionOptions]="duplicateFilePositionOptions"
   (cancel)="cancelDuplicateFileDialog()" (confirm)="confirmDuplicateFileDialog($event)">
  </app-separation-profile-action-dialog>
 
@@ -134,6 +135,7 @@
  [graphicName]="addSeparationDialogGraphicName"
  [isLoading]="isLoadingAddSeparationDialog"
  [styleOptions]="styleCatalogOptions"
+ [profileNames]="addSeparationProfileNames"
  [targetStyleCodes]="addSeparationTargetStyleCodes"
  [existingProfiles]="addSeparationExistingProfiles"
  [separateGroupsSupported]="separateGroupsSupported"

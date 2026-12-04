@@ -30,6 +30,8 @@ export class AddSeparationDialogComponent implements OnChanges {
 	@Input() graphicName = '';
 	@Input() isLoading = false;
 	@Input() styleOptions: AddSeparationDialogStyleOption[] = [];
+	/** Profile radio: the profiles saved in Profiles.json (already de-duplicated and sorted). */
+	@Input() profileNames: string[] = [];
 	/*
 	 * The styles this manual add is FOR — the graphic's style codes that came up "Unknown Profile".
 	 * Profile mode attaches exactly these (user decision), never the profile's whole catalog: picking
@@ -61,7 +63,7 @@ export class AddSeparationDialogComponent implements OnChanges {
 		if (changes['isOpen'] && this.isOpen) {
 			this.resetState();
 		}
-		if (changes['styleOptions'] || changes['isOpen']) {
+		if (changes['styleOptions'] || changes['profileNames'] || changes['isOpen']) {
 			this.updateFilteredResults();
 		}
 	}
@@ -87,19 +89,15 @@ export class AddSeparationDialogComponent implements OnChanges {
 		return this.normalizedQuery.length > 0;
 	}
 
+	/* Profile radio choices — Profiles.json only, never the Profile column of Styles.xlsx. */
 	get uniqueProfiles(): string[] {
-		const set = new Set<string>();
-		(this.styleOptions || []).forEach((item) => {
-			const profileName = String(item?.profileName || '').trim();
-			if (profileName) set.add(profileName);
-		});
-		return Array.from(set).sort((a, b) => a.localeCompare(b));
+		return this.profileNames || [];
 	}
 
 	private updateFilteredResults(): void {
 		if (!this.hasTypedQuery) {
 			this.filteredStyles = (this.styleOptions || []).slice();
-			this.filteredProfiles = this.uniqueProfiles.slice(0, 100);
+			this.filteredProfiles = this.uniqueProfiles.slice();
 			console.log('[AddSeparationDialog] Cleared filtered lists (empty query)', {
 				selectionMode: this.selectionMode,
 				query: this.query,
@@ -117,8 +115,7 @@ export class AddSeparationDialogComponent implements OnChanges {
 			.slice(0, 100);
 
 		this.filteredProfiles = this.uniqueProfiles
-			.filter((profileName) => profileName.toLowerCase().includes(this.normalizedQuery))
-			.slice(0, 100);
+			.filter((profileName) => profileName.toLowerCase().includes(this.normalizedQuery));
 
 		console.log('[AddSeparationDialog] Filtered results updated', {
 			selectionMode: this.selectionMode,

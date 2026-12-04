@@ -1,0 +1,48 @@
+.export-page {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.export-page-section + .export-page-section {
+	padding-top: 10px;
+	border-top: 1px solid #555555;
+}
+
+.export-page-section-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.export-page-doc {
+	min-width: 0;
+	font-size: 11px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.export-page-empty {
+	padding: 20px 10px;
+	text-align: center;
+	color: #888;
+	font-size: 11px;
+}
+
+.export-page-error {
+	color: #e08a8a;
+}
+
+.export-page-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.export-page-actions app-button {
+	min-width: 70px;
+}

@@ -1,9 +1,5 @@
 import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
 import { csInterface } from '../../../libs/helper';
-import {
-	ExportSettings,
-	GraphicPositionChip
-} from '../../components/export-settings-panel/export-settings-panel.component';
 import { DataIssuesService } from '../../services/data-issues.service';
 import { ControllerService } from '../../services/controller.service';
 
@@ -57,19 +53,6 @@ export class SettingsComponent implements OnInit, OnChanges {
 	sepsTemplateFileName = 'SEP-GRID-TEMPLATE.ai';
 	sepsTemplateFiles: string[] = [];
 	selectedSection = 'Separation Profiles';
-	exportSettings: ExportSettings = {
-		printGuideFilePath: '',
-		separationPreviewFilePath: '',
-		postscriptFilePath: ''
-	};
-	exportExcelColumns: string[] = [];
-	/*
-	 * Position chips shown under the export settings "Positions" section. Each chip's
-	 * label is the ABBV and its tooltip the DESC, both sourced from
-	 * SETTINGS/graphic_positions.json (see loadGraphicPositionChips).
-	 */
-	exportGraphicPositions: GraphicPositionChip[] = [];
-
 	// 🔑 Environment config
 	environments = {
 		Production: 'http://salesforce-connector.metadesign.org.in',
@@ -102,9 +85,6 @@ export class SettingsComponent implements OnInit, OnChanges {
 		this.loadProfiles();
 		this.loadLeapServerPath();
 		this.loadGeneralSettings();
-		this.loadExportSettings();
-		this.loadExportTokenData();
-		this.loadGraphicPositionChips();
 		this.loadSepsTemplateFiles();
 
 		try {
@@ -186,100 +166,6 @@ export class SettingsComponent implements OnInit, OnChanges {
 				console.error('Failed to save general settings:', result.error);
 			}
 		});
-	}
-
-	loadExportSettings(): void {
-		this.controller.loadExportSettings().then((result) => {
-			if (result.success && result.data) {
-				this.exportSettings = this.normalizeExportSettings(result.data);
-			}
-		});
-	}
-
-	saveExportSettings(): void {
-		this.controller.saveExportSettings(this.exportSettings).then((result) => {
-			if (!result.success) {
-				console.error('Failed to save export settings:', result.error);
-			}
-		});
-	}
-
-	onExportSettingChange(update: { field: keyof ExportSettings; value: string }): void {
-		this.exportSettings = {
-			...this.exportSettings,
-			[update.field]: update.value
-		};
-		this.saveExportSettings();
-	}
-
-	loadExportTokenData(): void {
-		this.controller
-			.getExportSettingsTokenData()
-			.then((result) => {
-				if (result?.success) {
-					this.exportExcelColumns = Array.isArray(result.excelColumns) ? result.excelColumns : [];
-				}
-			})
-			.catch(() => {
-				this.exportExcelColumns = [];
-			});
-	}
-
-	/*
-	 * Load every graphic position from SETTINGS/graphic_positions.json and expose
-	 * them to the export settings "Positions" section as chips. The chip label is
-	 * the abbreviation (ABBV) — the same value that fills the document [POS] token —
-	 * and the tooltip is the full description (DESC).
-	 */
-	loadGraphicPositionChips(): void {
-		this.controller
-			.getGraphicPositionOptionsFromJson()
-			.then((result) => {
-				const entries = result?.success && Array.isArray(result.entries) ? result.entries : [];
-				this.exportGraphicPositions = this.buildPositionChips(entries);
-			})
-			.catch(() => {
-				this.exportGraphicPositions = [];
-			});
-	}
-
-	/*
-	 * Map DESC/ABBV entries into chips keyed on the abbreviation. The abbreviation is
-	 * both the visible label and the copied value; the description becomes the
-	 * tooltip. Entries are de-duplicated by abbreviation so the same code is not
-	 * shown twice.
-	 */
-	private buildPositionChips(entries: Array<{ desc: string; abbv: string }>): GraphicPositionChip[] {
-		const seen = new Set<string>();
-		const chips: GraphicPositionChip[] = [];
-		(Array.isArray(entries) ? entries : []).forEach((entry) => {
-			const desc = String(entry?.desc || '').trim();
-			const abbv = String(entry?.abbv || '').trim() || desc;
-			if (!abbv || seen.has(abbv)) return;
-			seen.add(abbv);
-			chips.push({ label: abbv, value: abbv, title: desc || abbv });
-		});
-		return chips;
-	}
-
-	get exportProfileCodes(): string[] {
-		const seen = new Set<string>();
-		return (Array.isArray(this.profiles) ? this.profiles : [])
-			.map((profile) => String(profile?.code || '').trim())
-			.filter((code) => {
-				if (!code || seen.has(code)) return false;
-				seen.add(code);
-				return true;
-			});
-	}
-
-	private normalizeExportSettings(settings: any): ExportSettings {
-		return {
-			printGuideFilePath: settings?.printGuideFilePath != null ? String(settings.printGuideFilePath) : '',
-			separationPreviewFilePath:
-				settings?.separationPreviewFilePath != null ? String(settings.separationPreviewFilePath) : '',
-			postscriptFilePath: settings?.postscriptFilePath != null ? String(settings.postscriptFilePath) : ''
-		};
 	}
 
 	loadLeapServerPath(): void {

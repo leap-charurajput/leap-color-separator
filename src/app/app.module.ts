@@ -16,6 +16,9 @@ import { EditSeparationModalComponent } from './components/edit-separation-modal
 import { SeparationProfileActionDialogComponent } from './components/separation-profile-action-dialog/separation-profile-action-dialog.component';
 import { EditSeparationProfileModalComponent } from './components/edit-separation-profile-modal/edit-separation-profile-modal.component';
 import { ExportSeparationsModalComponent } from './components/export-separations-modal/export-separations-modal.component';
+import { ExportSeparationsFormComponent } from './components/export-separations-form/export-separations-form.component';
+import { ExportSettingsSectionComponent } from './components/export-settings-section/export-settings-section.component';
+import { ExportComponent } from './pages/export/export.component';
 import { ExportResultsModalComponent } from './components/export-results-modal/export-results-modal.component';
 import { PostscriptSetupAlertComponent } from './components/postscript-setup-alert/postscript-setup-alert.component';
 import { PostscriptSetupDetailComponent } from './components/postscript-setup-detail/postscript-setup-detail.component';
@@ -63,6 +66,9 @@ import { ControllerService } from './services/controller.service';
   SeparationProfilesPanelComponent,
   EditSeparationProfileModalComponent,
   ExportSeparationsModalComponent,
+  ExportSeparationsFormComponent,
+  ExportSettingsSectionComponent,
+  ExportComponent,
   ExportResultsModalComponent,
   PostscriptSetupAlertComponent,
   PostscriptSetupDetailComponent,

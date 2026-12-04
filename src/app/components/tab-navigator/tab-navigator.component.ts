@@ -1,4 +1,5 @@
-import { Component, EventEmitter, Input, Output, OnChanges, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, Output, OnChanges, SimpleChanges, ViewChild } from '@angular/core';
+import { ExportComponent } from '../../pages/export/export.component';
 import { GraphicsComponent } from '../../pages/graphics/graphics.component';
 import { SeparationColorsComponent } from '../../pages/separation-colors/separation-colors.component';
 import { SeparationsComponent } from '../../pages/separations/separations.component';
@@ -43,6 +44,17 @@ export class TabNavigatorComponent implements OnChanges {
 
  postscriptDetailOpen = false;
 
+ /** Index of the Export tab in `tabs`. */
+ readonly exportTabIndex = 3;
+
+ @ViewChild(SeparationColorsComponent) private platesTab?: SeparationColorsComponent;
+
+ /*
+  * The Export tab sends the same PostScript inks as the Plates Export button: the Plates tab's
+  * current plate list (it stays mounted while hidden). Arrow fn so `this` survives the binding.
+  */
+ readonly getPlatesInks = (): string[] => (this.platesTab ? this.platesTab.getPostscriptInks() : []);
+
  /** Menu option key used to open the "Report a problem" pane. */
  readonly reportMenuOption = 'Report a Problem';
 
@@ -51,7 +63,8 @@ export class TabNavigatorComponent implements OnChanges {
  tabs: Tab[] = [
   { title: 'Graphics', component: GraphicsComponent },
   { title: 'Separations', component: SeparationsComponent },
-  { title: 'Plates', icon: 'icon-ColorVar', component: SeparationColorsComponent }
+  { title: 'Plates', icon: 'icon-ColorVar', component: SeparationColorsComponent },
+  { title: 'Export', component: ExportComponent }
   /*
    * The standalone (non-LEAP) form used to be a fourth tab here, visible but permanently disabled
    * until the Graphics "+" enabled it. It is now a MODAL owned by the app shell: a tab the user can

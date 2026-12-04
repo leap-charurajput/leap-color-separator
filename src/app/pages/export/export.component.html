@@ -1,0 +1,65 @@
+<div class="export-page">
+	<!-- Export the front separation document -->
+	<section class="export-page-section">
+		<div class="export-page-section-head">
+			<div class="panelTitle">Export Separations</div>
+			<div *ngIf="docState === 'ready' && graphicName" class="export-page-doc" [title]="docPath">
+				<span class="label">Graphic: </span>
+				<span class="value">{{ graphicName }}<span *ngIf="profileName"> ({{ profileName }})</span></span>
+			</div>
+		</div>
+
+		<div *ngIf="isRunningInBrowser" class="export-page-empty">
+			Export needs Illustrator. Open the panel in Illustrator to export a separation document.
+		</div>
+
+		<ng-container *ngIf="!isRunningInBrowser" [ngSwitch]="docState">
+			<div *ngSwitchCase="'loading'" class="export-page-empty">Reading the front document…</div>
+			<div *ngSwitchCase="'noDocument'" class="export-page-empty">
+				No document is open. Open a LEAP color separation document to export it.
+			</div>
+			<div *ngSwitchCase="'notSeparated'" class="export-page-empty">
+				Front document is not a LEAP color separation document.
+			</div>
+			<div *ngSwitchCase="'preparedOnly'" class="export-page-empty">
+				This document is prepared for separation but not generated yet. Use Generate Separations on
+				the Separations tab first.
+			</div>
+			<div *ngSwitchCase="'error'" class="export-page-empty export-page-error">{{ docError }}</div>
+		</ng-container>
+
+		<!-- Kept mounted (hidden) so the form keeps its state between document checks. -->
+		<div [hidden]="docState !== 'ready' || isRunningInBrowser">
+			<app-export-separations-form
+				#exportForm
+				[active]="formActive"
+				[resetKey]="formResetKey"
+				[postscriptReady]="postscriptReady"
+				[postscriptIssues]="postscriptIssues"
+			></app-export-separations-form>
+
+			<div class="export-page-actions">
+				<app-button variant="secondary" [disabled]="exporting" (click)="refresh()">Refresh</app-button>
+				<app-button
+					variant="primary"
+					[disabled]="exporting || !exportForm.hasSelectedExport"
+					(click)="onExport()"
+				>{{ exporting ? 'Exporting…' : 'Export' }}</app-button>
+			</div>
+		</div>
+	</section>
+
+	<!-- Same section as Settings > Export Settings; edits save immediately. -->
+	<section class="export-page-section">
+		<div class="panelTitle">Export Settings</div>
+		<app-export-settings-section #settingsSection></app-export-settings-section>
+	</section>
+
+	<app-export-results-modal
+		[isOpen]="resultsOpen"
+		[files]="resultFiles"
+		[message]="resultMessage"
+		(close)="onResultsClose()"
+		(reveal)="onReveal($event)"
+	></app-export-results-modal>
+</div>

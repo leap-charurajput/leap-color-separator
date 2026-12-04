@@ -2691,16 +2691,39 @@ export class ControllerService {
 	/* Standalone jobs recorded on a document; empty array for any document that has none. */
 	/* Copy a SEP file for another style (optionally resized) and record it as a new row. */
 	duplicateSeparationFileForStyle(params: DuplicateSepFileParams): Promise<any> {
-		this.log('duplicateSeparationFileForStyle called: ' + params.newStyle + ' -> ' + params.fileName);
+		this.log('duplicateSeparationFileForStyle called: style ' + (params.newStyle || '(same)') + ', position ' + (params.newPosition || '(same)') + ' -> ' + params.fileName);
 		return this.ensureSession().then(async () => {
-			/* Standalone / NN Pro: the new style's CAD is found next to the job's artwork (a LEAP copy's in the host). */
-			if (params.target.kind === 'standalone' && params.cadPngPath === undefined) {
+			/*
+			 * Standalone / NN Pro: the copy's CAD is found next to the job's artwork (a LEAP copy's in the
+			 * host) — for the new style, or the same style at the new position (a back position wants the
+			 * "_R" image). With neither changed nothing is looked up and the copy keeps its CAD.
+			 */
+			if (params.target.kind === 'standalone' && params.cadPngPath === undefined && (params.newStyle || params.newPosition)) {
+				const job = params.target.job || {};
+				const style = params.newStyle || String(job.styleCode || '').split(',')[0].trim();
 				const docPath = params.target.recordDocPath || (await this.getActiveDocumentPath());
-				const cad = findDuplicateCadPng(docPath, params.target.job, params.newStyle);
+				const cad = findDuplicateCadPng(docPath, { ...job, position: params.newPosition || job.position }, style);
 				params = { ...params, cadPngPath: cad.path, cadMissReason: cad.why };
 			}
 			return duplicateSepFileForStyle(params);
 		});
+	}
+
+	/*
+	 * Duplicate dialog → Position: the positions in graphic_positions.json (the same list the Graphics tab
+	 * and the standalone form offer), or the default positions when that file cannot be read.
+	 */
+	async getDuplicatePositionOptions(): Promise<string[]> {
+		const defaults = ['Front', 'Back', 'Left Chest', 'Left Sleeve', 'Right Sleeve', 'Left Shoulder', 'Right Shoulder'];
+		try {
+			const res = await this.getGraphicPositionOptionsFromJson();
+			const list = res?.success && Array.isArray(res.placements)
+				? res.placements.map((p: any) => String(p || '').trim()).filter(Boolean)
+				: [];
+			return list.length > 0 ? Array.from(new Set(list)) : defaults;
+		} catch {
+			return defaults;
+		}
 	}
 
 	/* Plates tab: the Separations-tab row (LEAP or standalone / NN Pro) a SEP file belongs to. */
@@ -3596,7 +3619,8 @@ function resolveExportFilePath(settingsKey, defaultFile, doc, extension) {
 	 */
 	reportDuplicateCadMiss(res: any, newStyle: string): void {
 		const issueId = 'separation-duplicate-cad';
-		if (!res?.success || res.cadPlaced) {
+		/* cadKept: only the position changed and no other CAD was found — the copy keeps its CAD. */
+		if (!res?.success || res.cadPlaced || res.cadKept) {
 			this.dataIssues.clear(issueId);
 			return;
 		}

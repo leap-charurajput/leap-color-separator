@@ -16,8 +16,9 @@ export interface SeparationProfileActionDialogResult {
  duplicateAiFile?: boolean;
  scaleEnabled: boolean;
  scalePercent: number | null;
- /* 'duplicate-file' only: the style the copy is for, and the copy's file name. */
+ /* 'duplicate-file' only: the copy's style and / or position ('' = keep the original's), and its file name. */
  styleNumber?: string;
+ position?: string;
  fileName?: string;
 }
 
@@ -41,6 +42,9 @@ export class SeparationProfileActionDialogComponent implements OnChanges {
  /* 'duplicate-file' only: the existing SEP file name, and the style(s) it was made for. */
  @Input() existingFileName = '';
  @Input() existingStyleCodes: string[] = [];
+ /* 'duplicate-file' only: the file's own position (e.g. Front) and the positions to choose from. */
+ @Input() existingPosition = '';
+ @Input() positionOptions: string[] = [];
 
  @Output() cancel = new EventEmitter<void>();
  @Output() confirm = new EventEmitter<SeparationProfileActionDialogResult>();
@@ -51,6 +55,7 @@ export class SeparationProfileActionDialogComponent implements OnChanges {
  scaleEnabled = false;
  scalePercentStr = '100';
  styleNumber = '';
+ position = '';
  fileName = '';
  /* Once the user edits the file name, typing a style no longer rewrites it. */
  private fileNameTouched = false;
@@ -74,6 +79,7 @@ export class SeparationProfileActionDialogComponent implements OnChanges {
     changes['initialProfileName'] ||
     changes['hasSeparationFile'] ||
     changes['existingFileName'] ||
+    changes['existingPosition'] ||
     changes['mode'])
   ) {
    this.resetFromInputs();
@@ -110,6 +116,7 @@ export class SeparationProfileActionDialogComponent implements OnChanges {
   this.scaleTouched = false;
   this.applyInitialScale();
   this.styleNumber = '';
+  this.position = '';
   this.fileName = this.existingFileName || '';
   this.fileNameTouched = false;
   if (this.mode === 'duplicate-file') {
@@ -217,7 +224,20 @@ export class SeparationProfileActionDialogComponent implements OnChanges {
  onStyleNumberInput(ev: Event): void {
   this.styleNumber = (ev.target as HTMLInputElement).value;
   if (!this.fileNameTouched) {
-   this.fileName = this.buildFileName(this.styleNumber.trim());
+   this.fileName = this.buildFileName(this.styleNumber.trim(), this.position.trim());
+  }
+ }
+
+ /* Position list for the copy: every position except the file's own. */
+ get duplicatePositionChoices(): string[] {
+  const own = String(this.existingPosition || '').trim().toLowerCase();
+  return (this.positionOptions || []).filter((p) => String(p || '').trim().toLowerCase() !== own);
+ }
+
+ onPositionChange(value: string): void {
+  this.position = String(value || '');
+  if (!this.fileNameTouched) {
+   this.fileName = this.buildFileName(this.styleNumber.trim(), this.position.trim());
   }
  }
 
@@ -232,8 +252,38 @@ export class SeparationProfileActionDialogComponent implements OnChanges {
   * (_MLB_CM520484_… + FW01 -> _MLB_FW010484_…). A name without the old style gets the new one added
   * before ".ai".
   */
- private buildFileName(newStyle: string): string {
-  const existing = String(this.existingFileName || '');
+ private buildFileName(newStyle: string, newPosition = ''): string {
+  let name = this.buildFileNameForStyle(String(this.existingFileName || ''), newStyle);
+  if (newPosition) name = this.swapPositionInName(name, newPosition);
+  return name;
+ }
+
+ /*
+  * The file's position swapped for the new one, as a whole word (dashes, underscores and spaces are
+  * word breaks): MZ9_7952_Front-SEP-FT_PLT_C.ai + Back -> MZ9_7952_Back-SEP-FT_PLT_C.ai. Spaces in the new
+  * position follow the old one's spelling ("Left Chest" / "Left_Chest"), "_" when it had none. A name without
+  * the old position gets the new one added before ".ai". The row's position is tried first, then any
+  * listed position (a copy made for another position keeps its graphic's position on a LEAP row).
+  */
+ private swapPositionInName(name: string, newPosition: string): string {
+  const candidates = [String(this.existingPosition || '').trim(), ...(this.positionOptions || [])]
+   .map((p) => String(p || '').trim())
+   .filter((p) => !!p && p.toLowerCase() !== newPosition.trim().toLowerCase());
+  for (const old of candidates) {
+   const words = old.split(/[\s_-]+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+   if (!words.length) continue;
+   const re = new RegExp('(^|[^A-Za-z0-9])(' + words.join('[\\s_-]?') + ')(?=[^A-Za-z0-9]|$)', 'i');
+   const m = re.exec(name);
+   if (m) {
+    const sep = (m[2].match(/[\s_-]/) || ['_'])[0];
+    const safe = newPosition.trim().replace(/[^A-Za-z0-9._ -]+/g, '_').replace(/\s+/g, sep);
+    return name.slice(0, m.index) + m[1] + safe + name.slice(m.index + m[0].length);
+   }
+  }
+  return name.replace(/(\.ai)?$/i, '_' + newPosition.trim().replace(/[^A-Za-z0-9._-]+/g, '_') + '.ai');
+ }
+
+ private buildFileNameForStyle(existing: string, newStyle: string): string {
   if (!newStyle || !existing) return existing;
   const safeStyle = newStyle.replace(/[^A-Za-z0-9._-]+/g, '_');
   const codes = (this.existingStyleCodes || [])
@@ -257,9 +307,13 @@ export class SeparationProfileActionDialogComponent implements OnChanges {
  get duplicateFileError(): string {
   if (this.mode !== 'duplicate-file') return '';
   const style = this.styleNumber.trim();
-  if (!style) return 'Enter the style number.';
-  if ((this.existingStyleCodes || []).some((c) => String(c || '').trim().toLowerCase() === style.toLowerCase())) {
+  const position = this.position.trim();
+  if (!style && !position) return 'Enter a new style number, choose a new position, or both.';
+  if (style && (this.existingStyleCodes || []).some((c) => String(c || '').trim().toLowerCase() === style.toLowerCase())) {
    return 'This separation file is already for ' + style + '. Enter another style.';
+  }
+  if (position && position.toLowerCase() === String(this.existingPosition || '').trim().toLowerCase()) {
+   return 'This separation file is already for ' + position + '. Choose another position.';
   }
   const name = this.fileName.trim();
   if (!name || /^\.ai$/i.test(name)) return 'Enter the file name.';
@@ -286,10 +340,11 @@ export class SeparationProfileActionDialogComponent implements OnChanges {
    this.confirm.emit({
     mode: this.mode,
     profileName: this.selectedProfileName.trim(),
-    styleCodes: [this.styleNumber.trim()],
+    styleCodes: this.styleNumber.trim() ? [this.styleNumber.trim()] : [...(this.existingStyleCodes || [])],
     scaleEnabled: pct != null,
     scalePercent: pct,
     styleNumber: this.styleNumber.trim(),
+    position: this.position.trim(),
     fileName: this.fileName.trim()
    });
    return;

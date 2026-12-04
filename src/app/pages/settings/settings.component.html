@@ -91,14 +91,7 @@
       </div>
     </div>
 
-    <app-export-settings-panel
-      *ngIf="selectedSection === 'Export Settings'"
-      [exportSettings]="exportSettings"
-      [excelColumns]="exportExcelColumns"
-      [graphicPositions]="exportGraphicPositions"
-      [profileCodes]="exportProfileCodes"
-      (exportSettingChange)="onExportSettingChange($event)"
-    ></app-export-settings-panel>
+    <app-export-settings-section *ngIf="selectedSection === 'Export Settings'"></app-export-settings-section>
   </div>
 
   <app-edit-separation-profile-modal [isOpen]="editModalOpen"

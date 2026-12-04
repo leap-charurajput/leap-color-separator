@@ -68,8 +68,18 @@
 
    <ng-container *ngIf="mode === 'duplicate-file'">
     <div class="form-block">
-     <div class="field-label">Style Number *</div>
-     <input type="text" class="text-input" [value]="styleNumber" (input)="onStyleNumberInput($event)" placeholder="e.g. FM13" />
+     <div class="field-label">Style Number</div>
+     <input type="text" class="text-input" [value]="styleNumber" (input)="onStyleNumberInput($event)" placeholder="e.g. FM13 (blank = keep {{ existingStyleCodes.join(', ') || 'the same' }})" />
+    </div>
+    <div class="form-block">
+     <div class="field-label">Position</div>
+     <app-dropdown
+      [value]="position"
+      [items]="duplicatePositionChoices"
+      (onChange)="onPositionChange($event)"
+      [placeholder]="existingPosition ? 'Keep ' + existingPosition : 'Keep the same'"
+     ></app-dropdown>
+     <div class="scale-hint">Enter a new style, choose a new position, or both.</div>
     </div>
     <div class="form-block">
      <div class="field-label">New file name</div>
@@ -91,7 +101,7 @@
      <div class="scale-hint" [class.scale-hint--error]="!!scaleError">{{ scaleError || scaleHint }}</div>
      <div *ngIf="scaleEnabled && !scaleError" class="scale-hint">Resizes SEPARATED_ART in the new file (all plates together), from the current file's size.</div>
     </div>
-    <div *ngIf="duplicateFileError && styleNumber" class="scale-hint scale-hint--error">{{ duplicateFileError }}</div>
+    <div *ngIf="duplicateFileError && (styleNumber || position)" class="scale-hint scale-hint--error">{{ duplicateFileError }}</div>
    </ng-container>
 
    <ng-container *ngIf="mode === 'edit-new'">

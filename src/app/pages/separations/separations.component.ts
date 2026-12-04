@@ -87,6 +87,8 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 	/** Profile names from Profiles.json (Separation Profile Settings); used to disable Generate when profile file missing. */
 	profileNamesFromSettings: string[] = [];
 	profileNamesLoaded = false;
+	/** Add Separation → Profile radio: profile names from Profiles.json, loaded when the dialog opens. */
+	addSeparationProfileNames: string[] = [];
 	/** Map of profile name (UPPERCASE) -> profile code (from Profiles.json); resolves a separation to its ink-info code. */
 	profileNameToCode: { [key: string]: string } = {};
 	/** Profile codes / names (UPPERCASE) that have at least one row in profile_ink_exceptions.json. */
@@ -2271,6 +2273,8 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 	duplicateFileExistingName = '';
 	duplicateFileExistingStyles: string[] = [];
 	duplicateFileProfileName = '';
+	duplicateFileExistingPosition = '';
+	duplicateFilePositionOptions: string[] = [];
 	isDuplicatingFile = false;
 	private duplicateFileContext:
 		| { kind: 'leap'; sourcePath: string; graphicName: string; profileName: string; groupId?: string }
@@ -2280,7 +2284,8 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 	private openDuplicateFileDialog(
 		context: { kind: 'leap'; sourcePath: string; graphicName: string; profileName: string; groupId?: string } | { kind: 'standalone'; sourcePath: string; job: any },
 		profileName: string,
-		styleCodes: string[]
+		styleCodes: string[],
+		position = ''
 	): void {
 		if (this.isDuplicatingFile) return;
 		if (!this.sepFileExists(context.sourcePath)) {
@@ -2291,7 +2296,13 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 		this.duplicateFileExistingName = this.getFileNameFromPath(context.sourcePath);
 		this.duplicateFileExistingStyles = styleCodes.map((c) => String(c || '').trim()).filter(Boolean);
 		this.duplicateFileProfileName = profileName;
+		this.duplicateFileExistingPosition = String(position || '').trim();
 		this.duplicateFileDialogOpen = true;
+		/* Positions arrive a moment later; the dialog lists them as soon as they do. */
+		this.controller.getDuplicatePositionOptions().then((list) => {
+			this.duplicateFilePositionOptions = list;
+			this.cdr.detectChanges();
+		});
 		this.cdr.detectChanges();
 	}
 
@@ -2310,18 +2321,21 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 			return;
 		}
 		const newStyle = String(result.styleNumber || '').trim();
+		const newPosition = String(result.position || '').trim();
 		const fileName = String(result.fileName || '').trim();
-		if (!newStyle || !fileName) {
+		if ((!newStyle && !newPosition) || !fileName) {
 			return;
 		}
+		const label = [newStyle, newPosition].filter(Boolean).join(' / ');
 		this.isDuplicatingFile = true;
 		this.cdr.detectChanges();
-		this.leapSepsLog.logClick('Duplicate separation file for style ' + newStyle, { fileName, scalePercent: result.scalePercent });
+		this.leapSepsLog.logClick('Duplicate separation file for ' + label, { fileName, newStyle, newPosition, scalePercent: result.scalePercent });
 		try {
 			const res = await this.controller.duplicateSeparationFileForStyle({
 				sourcePath: ctx.sourcePath,
 				fileName,
 				newStyle,
+				newPosition,
 				scalePercent: result.scalePercent,
 				target: ctx.kind === 'leap'
 					? { kind: 'leap', graphicName: ctx.graphicName, profileName: ctx.profileName, groupId: ctx.groupId }
@@ -2334,10 +2348,10 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 			this.dataIssues.clear('separation-duplicate-file');
 			this.leapSepsLog.logInfo(
 				'Separations',
-				'Duplicated separation file for ' + newStyle + ': ' + res.separatedDocumentPath +
+				'Duplicated separation file for ' + label + ': ' + res.separatedDocumentPath +
 				(res.scaled ? ' (resized ' + res.scaled.layer + ' to ' + result.scalePercent + '%)' : '')
 			);
-			this.controller.reportDuplicateCadMiss(res, newStyle);
+			this.controller.reportDuplicateCadMiss(res, label);
 			if (ctx.kind === 'leap') {
 				await this.loadSeparationPaths();
 			} else {
@@ -2349,6 +2363,14 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 			this.isDuplicatingFile = false;
 			this.cdr.detectChanges();
 		}
+	}
+
+	/* A LEAP row's position: the one it was prepared with, else its graphic's (Organize Graphics). */
+	private positionForSeparation(separation: any, graphicName: string): string {
+		const fromMeta = String(separation?.profileMetadata?.position || separation?.position || '').trim();
+		if (fromMeta) return fromMeta;
+		const graphic = this.graphicsData.find((g: any) => g && g.name === graphicName);
+		return String((graphic && graphic.position) || '').trim();
 	}
 
 	/* ---- Standalone / NN Pro row menu ---- */
@@ -2378,7 +2400,8 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 			this.openDuplicateFileDialog(
 				{ kind: 'standalone', sourcePath: String(job.separatedDocumentPath || ''), job },
 				String(job.profileName || ''),
-				this.parseStandaloneJobStyleCodes(job)
+				this.parseStandaloneJobStyleCodes(job),
+				String(job.position || '')
 			);
 		}
 	}
@@ -2655,7 +2678,8 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 					groupId: separation.groupId
 				},
 				separation.profile,
-				this.stylesFor(separation, graphicName)
+				this.stylesFor(separation, graphicName),
+				this.positionForSeparation(separation, graphicName)
 			);
 			return;
 		}
@@ -3446,11 +3470,34 @@ export class SeparationsComponent implements OnInit, OnChanges, OnDestroy {
 		});
 	}
 
+	/*
+	 * Add Separation → Profile radio lists the profiles saved in Profiles.json (Separation Profile
+	 * Settings), not the Profile column of Styles.xlsx — a name there that has no profile settings cannot be
+	 * separated. Unlike loadProfileNamesFromSettings this also runs for standalone / NN Pro documents.
+	 */
+	private async loadAddSeparationProfileNames(): Promise<void> {
+		try {
+			const result: any = await this.controller.getSeparationProfiles();
+			const names = result?.success && Array.isArray(result.profiles)
+				? (result.profiles as any[]).map((p: any) => String((p && (p['Profile Name'] ?? p.profileName ?? p.name)) || '').trim())
+				: [];
+			this.addSeparationProfileNames = Array.from(new Set(names.filter(Boolean))).sort((a, b) => a.localeCompare(b));
+			if (!result?.success) {
+				this.leapSepsLog.logError('Separations', 'Add Separation: could not read Profiles.json: ' + String(result?.error || 'unknown error'));
+			}
+		} catch (err: any) {
+			this.addSeparationProfileNames = [];
+			this.leapSepsLog.logError('Separations', 'Add Separation: could not read Profiles.json: ' + (err?.message || String(err)));
+		}
+	}
+
 	private async ensureStyleCatalogOptionsLoaded(): Promise<void> {
 		if (this.isRunningInBrowser) return;
 
 		this.isLoadingAddSeparationDialog = true;
 		this.cdr.detectChanges();
+		/* The dialog's Profile list: the profiles in Profiles.json, read fresh on every open. */
+		await this.loadAddSeparationProfileNames();
 		try {
 			// React parity: load style list directly from SETTINGS/LEAP_SEPS/Data/Styles.xlsx.
 			const catalogResult = await this.controller.getStylesCatalogFromExcel();

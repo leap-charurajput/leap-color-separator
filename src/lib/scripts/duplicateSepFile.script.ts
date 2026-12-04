@@ -155,7 +155,8 @@ function dsfScaleSepDocArt(doc, pct) {
  *     separationGroupId + graphicScalePercent — Generate on the copy records into the row these name;
  *     without the group id it overwrote the ORIGINAL row's file path;
  *   - LEAPPreparedContext.styleCodes (what Generate on a prepared copy carries forward).
- * stamp: { groupId?: string, scalePercent?: number|null } — keys absent = leave as they are.
+ * stamp: { groupId?: string, scalePercent?: number|null, position?: string } — keys absent = leave as
+ * they are; newStyle '' keeps the styles. stamp.oldPosition is set to the position the copy had before.
  * Returns the style codes the copy had BEFORE, for the sheet-text swap.
  */
 function dsfStampCopyForNewRow(doc, newStyle, stamp) {
@@ -166,7 +167,9 @@ function dsfStampCopyForNewRow(doc, newStyle, stamp) {
 		if (xmp.doesStructFieldExist("SeparationProfileMetadata")) {
 			var meta = xmp.getStructField("SeparationProfileMetadata", true) || {};
 			if (meta.styleCodes instanceof Array) oldStyles = meta.styleCodes.slice(0);
-			meta.styleCodes = [newStyle];
+			if (stamp) stamp.oldPosition = dsfTrim(meta.position);
+			if (newStyle) meta.styleCodes = [newStyle];
+			if (stamp && stamp.position) meta.position = stamp.position;
 			if (stamp && stamp.hasOwnProperty("groupId")) meta.separationGroupId = stamp.groupId;
 			if (stamp && stamp.hasOwnProperty("scalePercent")) {
 				if (stamp.scalePercent == null) { try { delete meta.graphicScalePercent; } catch (eDel) { meta.graphicScalePercent = null; } }
@@ -177,7 +180,7 @@ function dsfStampCopyForNewRow(doc, newStyle, stamp) {
 		if (xmp.doesStructFieldExist("LEAPPreparedContext")) {
 			var ctx = xmp.getStructField("LEAPPreparedContext", true) || {};
 			if (!oldStyles.length && ctx.styleCodes instanceof Array) oldStyles = ctx.styleCodes.slice(0);
-			ctx.styleCodes = [newStyle];
+			if (newStyle) ctx.styleCodes = [newStyle];
 			xmp.setStructField("LEAPPreparedContext", ctx, true, false);
 		}
 		xmp.commit();
@@ -222,6 +225,54 @@ function dsfReplaceStyleText(doc, oldStyles, newStyle) {
 		var wasLocked = false;
 		try { wasLocked = !!tf.locked; if (wasLocked) tf.locked = false; } catch (eTl) { }
 		try { tf.contents = after; changed++; } catch (eW) { dsfLog("could not update text '" + before + "': " + (eW.message || eW)); }
+		try { if (wasLocked) tf.locked = true; } catch (eTl2) { }
+		for (var k = restore.length - 1; k >= 0; k--) {
+			try { restore[k].obj.visible = restore[k].visible; } catch (eRv) { }
+			try { restore[k].obj.locked = restore[k].locked; } catch (eRl) { }
+		}
+	}
+	return changed;
+}
+
+/*
+ * Swap the old position for the new one in the copy's printed text. Prepare filled [LOC] (team JSON /
+ * BATCH "LOC") and [POS] (its abbreviation from graphic_positions.json) once, so those frames now hold
+ * just "Front" / "FT": a frame whose WHOLE text is the old position becomes the new position, one whose
+ * whole text is the old abbreviation becomes the new abbreviation. Text that only mentions the position
+ * inside a longer line is left alone. Returns the number of text frames changed.
+ */
+function dsfReplacePositionText(doc, oldPosition, newPosition) {
+	var oldPos = dsfTrim(oldPosition);
+	var newPos = dsfTrim(newPosition);
+	if (!oldPos || !newPos || oldPos.toLowerCase() === newPos.toLowerCase()) return 0;
+	var swaps = {};
+	swaps[oldPos.toLowerCase()] = newPos;
+	if (typeof getGraphicPositionAbbreviation === "function") {
+		var oldAbbv = dsfTrim(getGraphicPositionAbbreviation(oldPos));
+		var newAbbv = dsfTrim(getGraphicPositionAbbreviation(newPos));
+		if (oldAbbv && newAbbv && oldAbbv.toLowerCase() !== oldPos.toLowerCase() && !swaps.hasOwnProperty(oldAbbv.toLowerCase())) {
+			swaps[oldAbbv.toLowerCase()] = newAbbv;
+		}
+	}
+	var changed = 0;
+	for (var i = 0; i < doc.textFrames.length; i++) {
+		var tf = doc.textFrames[i];
+		var before = "";
+		try { before = String(tf.contents); } catch (eC) { continue; }
+		var key = dsfTrim(before).toLowerCase();
+		if (!key || !swaps.hasOwnProperty(key)) continue;
+		var after = before.replace(dsfTrim(before), swaps[key]);
+		var restore = [];
+		var p = tf.layer;
+		while (p && p.typename === "Layer") {
+			restore.push({ obj: p, locked: p.locked, visible: p.visible });
+			try { if (p.locked) p.locked = false; } catch (eL) { }
+			try { if (!p.visible) p.visible = true; } catch (eV) { }
+			p = p.parent;
+		}
+		var wasLocked = false;
+		try { wasLocked = !!tf.locked; if (wasLocked) tf.locked = false; } catch (eTl) { }
+		try { tf.contents = after; changed++; } catch (eW) { dsfLog("could not update position text '" + before + "': " + (eW.message || eW)); }
 		try { if (wasLocked) tf.locked = true; } catch (eTl2) { }
 		for (var k = restore.length - 1; k >= 0; k--) {
 			try { restore[k].obj.visible = restore[k].visible; } catch (eRv) { }
@@ -488,7 +539,8 @@ function dsfFindRowForSepFile(params) {
 							return {
 								kind: "leap", recordDocPath: docPath, graphicName: String(entries[i].graphicName || ""),
 								profileName: String(meta.profileName || ""), groupId: String(meta.separationGroupId || ""),
-								styleCodes: meta.styleCodes instanceof Array ? meta.styleCodes : []
+								styleCodes: meta.styleCodes instanceof Array ? meta.styleCodes : [],
+								position: String(meta.position || "")
 							};
 						}
 					}
@@ -570,11 +622,12 @@ function dsfDuplicateForStyle(params) {
 	try {
 		var sourcePath = dsfTrim(params.sourcePath);
 		var newStyle = dsfTrim(params.newStyle);
+		var newPosition = dsfTrim(params.newPosition);
 		var fileName = dsfTrim(params.fileName);
 		var pct = params.scalePercent != null ? Number(params.scalePercent) : null;
 		var target = params.target || {};
 
-		if (!newStyle) return dsfErr("Style number is required");
+		if (!newStyle && !newPosition) return dsfErr("Enter a new style number, a new position, or both");
 		if (!fileName) return dsfErr("File name is required");
 		if (/[\\/\\\\:]/.test(fileName)) return dsfErr("The file name cannot contain / \\\\ or :");
 		if (!/\\.ai$/i.test(fileName)) fileName += ".ai";
@@ -651,13 +704,21 @@ function dsfDuplicateForStyle(params) {
 
 		/* Stamp the new row (style, group, scale, context) and the printed style text inside the copy. */
 		copyDoc = app.open(destFile);
-		var oldStyles = dsfStampCopyForNewRow(
-			copyDoc,
-			newStyle,
-			target.kind === "leap" ? { groupId: newGroupId, scalePercent: combinedScale } : null
-		);
-		var textChanged = dsfReplaceStyleText(copyDoc, oldStyles, newStyle);
-		dsfLog("stamped style " + newStyle + " (was " + oldStyles.join(", ") + "), " + textChanged + " text frame(s) updated");
+		var stamp = target.kind === "leap" ? { groupId: newGroupId, scalePercent: combinedScale } : {};
+		if (newPosition) stamp.position = newPosition;
+		var oldStyles = dsfStampCopyForNewRow(copyDoc, newStyle, stamp);
+		if (newStyle) {
+			var textChanged = dsfReplaceStyleText(copyDoc, oldStyles, newStyle);
+			dsfLog("stamped style " + newStyle + " (was " + oldStyles.join(", ") + "), " + textChanged + " text frame(s) updated");
+		}
+		/* The position the original was made for: its own metadata, else its row. */
+		var oldPosition = dsfTrim(stamp.oldPosition);
+		if (!oldPosition && target.kind === "leap") oldPosition = dsfTrim((entries[srcIdx].profileMetadata || {}).position);
+		if (!oldPosition && target.kind === "standalone") oldPosition = dsfTrim(target.job.position);
+		if (newPosition) {
+			var posChanged = dsfReplacePositionText(copyDoc, oldPosition, newPosition);
+			dsfLog("position " + newPosition + " (was " + (oldPosition || "unknown") + "), " + posChanged + " text frame(s) updated");
+		}
 		var numbersReset = dsfResetOrderNumbers(copyDoc);
 		dsfLog("control number reset to [CONTROL] in " + numbersReset.control + " frame(s), version to [V#] in " + numbersReset.version + " frame(s)");
 
@@ -668,10 +729,15 @@ function dsfDuplicateForStyle(params) {
 		 *   3. that manual folder again, any PNG starting with the new style.
 		 */
 		var cadRec = dsfReadCadRecord(copyDoc);
-		var cadPath = dsfFindManualCad(cadRec, oldStyles, newStyle, "exact");
+		/*
+		 * Same style, new position: the garment is the same, so the copy keeps its CAD — unless the panel
+		 * found the image for the new side (standalone / NN Pro: "_R" for a back position).
+		 */
+		var keepCad = !newStyle && !(target.kind === "standalone" && dsfTrim(params.cadPngPath));
+		var cadPath = keepCad ? "" : (newStyle ? dsfFindManualCad(cadRec, oldStyles, newStyle, "exact") : "");
 		var cadSource = cadPath ? "manual folder (same name)" : "";
 		var cadWhy = "";
-		if (!cadPath) {
+		if (!cadPath && !keepCad) {
 			if (target.kind === "leap") {
 				var leapCad = dsfResolveLeapCad(copyDoc, oldStyles, newStyle, target.graphicName);
 				cadPath = leapCad.path;
@@ -682,7 +748,7 @@ function dsfDuplicateForStyle(params) {
 			}
 			if (cadPath) cadSource = "standard search";
 		}
-		if (!cadPath) {
+		if (!cadPath && !keepCad && newStyle) {
 			cadPath = dsfFindManualCad(cadRec, oldStyles, newStyle, "prefix");
 			if (cadPath) cadSource = "manual folder (style match)";
 			else if (cadRec && cadRec.manualFolder) {
@@ -690,20 +756,21 @@ function dsfDuplicateForStyle(params) {
 					" (where a CAD was placed by hand) - none starting with " + newStyle + ".";
 			}
 		}
-		var cad = dsfReplaceCad(copyDoc, cadPath);
+		var cad = keepCad ? { removed: 0, placed: false, message: "" } : dsfReplaceCad(copyDoc, cadPath);
 		if (cadPath && !cad.placed) cadWhy = cad.message || "The CAD image could not be placed";
-		dsfLog("CAD: removed " + cad.removed + ", " + (cad.placed ? "placed " + cadPath + " (" + cadSource + ")" : "none placed - " + cadWhy));
+		dsfLog("CAD: " + (keepCad ? "kept (same style)" : "removed " + cad.removed + ", " + (cad.placed ? "placed " + cadPath + " (" + cadSource + ")" : "none placed - " + cadWhy)));
 
 		/* The copy's CAD record: placed by Duplicate (not by hand); the manual folder carries over. */
 		var newRec = { mode: "duplicate", path: cad.placed ? cadPath : "", source: cad.placed ? cadSource : "", placedAt: new Date().toString() };
-		if (cadRec && cadRec.manualFolder) {
+		if (keepCad && cadRec) newRec = cadRec;
+		else if (cadRec && cadRec.manualFolder) {
 			newRec.manualFolder = String(cadRec.manualFolder);
 			/* Keep the hand-picked naming, for this copy's style, so the next Duplicate's same-name search works. */
 			newRec.manualFileName = cad.placed && cadSource.indexOf("manual folder") === 0
 				? decodeURI(new File(cadPath).name)
-				: dsfSwapStyleInName(String(cadRec.manualFileName || ""), oldStyles, newStyle);
+				: newStyle ? dsfSwapStyleInName(String(cadRec.manualFileName || ""), oldStyles, newStyle) : String(cadRec.manualFileName || "");
 		}
-		dsfWriteCadRecord(copyDoc, newRec);
+		if (!(keepCad && !cadRec)) dsfWriteCadRecord(copyDoc, newRec);
 		var scaleInfo = null;
 		if (pct != null && pct !== 100) {
 			scaleInfo = dsfScaleSepDocArt(copyDoc, pct);
@@ -719,7 +786,8 @@ function dsfDuplicateForStyle(params) {
 		if (target.kind === "leap") {
 			var src = entries[srcIdx];
 			var meta = dsfDeepCopy(src.profileMetadata);
-			meta.styleCodes = [newStyle];
+			if (newStyle) meta.styleCodes = [newStyle];
+			if (newPosition) meta.position = newPosition;
 			meta.separationGroupId = newGroupId;
 			if (combinedScale == null) { try { delete meta.graphicScalePercent; } catch (eDel) { meta.graphicScalePercent = null; } }
 			else meta.graphicScalePercent = combinedScale;
@@ -727,7 +795,8 @@ function dsfDuplicateForStyle(params) {
 			recordXmp.setStructField("LEAPSeparationProfileData", entries, true, false);
 		} else {
 			var job = dsfDeepCopy(target.job);
-			job.styleCode = newStyle;
+			if (newStyle) job.styleCode = newStyle;
+			if (newPosition) job.position = newPosition;
 			job.separatedDocumentPath = destPath;
 			entries.push(job);
 			recordXmp.setStructField("LEAPStandaloneJobs", entries, true, false);
@@ -739,7 +808,10 @@ function dsfDuplicateForStyle(params) {
 			success: true,
 			separatedDocumentPath: destPath,
 			scaled: scaleInfo,
+			newStyle: newStyle,
+			newPosition: newPosition,
 			cadPlaced: cad.placed,
+			cadKept: keepCad,
 			cadPngPath: cad.placed ? cadPath : "",
 			cadMissReason: cad.placed ? "" : cadWhy
 		});
@@ -898,7 +970,9 @@ async function runHost(call: string, params: any): Promise<any> {
 export interface DuplicateSepFileParams {
 	sourcePath: string;
 	fileName: string;
+	/* The copy's style and / or position — '' keeps the original's. At least one is given. */
 	newStyle: string;
+	newPosition?: string;
 	/* Percent of the CURRENT file's size; null = no resize. */
 	scalePercent: number | null;
 	/* Standalone / NN Pro: the new style's CAD PNG found by the panel ('' = none, cadMissReason says why). */

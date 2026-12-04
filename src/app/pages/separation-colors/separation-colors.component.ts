@@ -2101,6 +2101,8 @@ export class SeparationColorsComponent implements OnInit, OnChanges, AfterViewIn
 	duplicateExistingName = '';
 	duplicateExistingStyles: string[] = [];
 	duplicateProfileName = '';
+	duplicateExistingPosition = '';
+	duplicatePositionOptions: string[] = [];
 	isDuplicating = false;
 	/* The Separations-tab row this SEP file belongs to (dsfFindRowForSepFile). */
 	private duplicateRow: any = null;
@@ -2131,6 +2133,8 @@ export class SeparationColorsComponent implements OnInit, OnChanges, AfterViewIn
 				.map((c: any) => String(c || '').trim())
 				.filter(Boolean);
 			this.duplicateProfileName = String(row.kind === 'leap' ? row.profileName : row.job?.profileName || '');
+			this.duplicateExistingPosition = String((row.kind === 'leap' ? row.position : row.job?.position) || '').trim();
+			this.duplicatePositionOptions = await this.controller.getDuplicatePositionOptions();
 			this.duplicateDialogOpen = true;
 		} catch (err: any) {
 			this.dataIssues.report('plates-duplicate', 'Could not duplicate: ' + (err?.message || String(err)));
@@ -2153,19 +2157,22 @@ export class SeparationColorsComponent implements OnInit, OnChanges, AfterViewIn
 		this.duplicateDialogOpen = false;
 		this.duplicateRow = null;
 		const newStyle = String(result.styleNumber || '').trim();
+		const newPosition = String(result.position || '').trim();
 		const fileName = String(result.fileName || '').trim();
-		if (!row || !newStyle || !fileName || this.isDuplicating) {
+		if (!row || (!newStyle && !newPosition) || !fileName || this.isDuplicating) {
 			this.cdr.detectChanges();
 			return;
 		}
+		const label = [newStyle, newPosition].filter(Boolean).join(' / ');
 		this.isDuplicating = true;
 		this.cdr.detectChanges();
-		this.leapSepsLog.logClick('Plates: duplicate separation file for style ' + newStyle, { fileName, scalePercent: result.scalePercent });
+		this.leapSepsLog.logClick('Plates: duplicate separation file for ' + label, { fileName, newStyle, newPosition, scalePercent: result.scalePercent });
 		try {
 			const res = await this.controller.duplicateSeparationFileForStyle({
 				sourcePath,
 				fileName,
 				newStyle,
+				newPosition,
 				scalePercent: result.scalePercent,
 				target: row.kind === 'leap'
 					? { kind: 'leap', graphicName: row.graphicName, profileName: row.profileName, groupId: row.groupId, recordDocPath: row.recordDocPath }
@@ -2176,8 +2183,8 @@ export class SeparationColorsComponent implements OnInit, OnChanges, AfterViewIn
 				return;
 			}
 			this.dataIssues.clear('plates-duplicate');
-			this.leapSepsLog.logInfo('SeparationColors', 'Duplicated separation file for ' + newStyle + ': ' + res.separatedDocumentPath);
-			this.controller.reportDuplicateCadMiss(res, newStyle);
+			this.leapSepsLog.logInfo('SeparationColors', 'Duplicated separation file for ' + label + ': ' + res.separatedDocumentPath);
+			this.controller.reportDuplicateCadMiss(res, label);
 			await this.controller.openSeparationDocument(res.separatedDocumentPath);
 		} catch (err: any) {
 			this.dataIssues.report('plates-duplicate', 'Could not duplicate the separation file: ' + (err?.message || String(err)));

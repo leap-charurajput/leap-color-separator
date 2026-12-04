@@ -2261,6 +2261,12 @@ function copyAndPrepareSEPDocument(templateFile, destinationFolder, docName, jso
 				var bodyNameForSwatch = "Body (Default)";
 				var bodyC = 0, bodyM = 0, bodyY = 0, bodyK = 0;
 				var bodyColorData = null;
+				/*
+				 * True only when a REAL garment CMYK was found (COLOR_CODE_LOOKUP.xlsx, else the document's
+				 * BodyColor). Without one the GARMENT swatch keeps the template's CMYK — it is no longer
+				 * painted gray (K 50) or 0/0/0/0 (2026-11-20).
+				 */
+				var hasBodyCmyk = false;
 
 				// Prefer body color from COLOR_CODE_LOOKUP.xlsx (first color code) passed in profileMetadata
 				if (profileMetadata && profileMetadata.bodyColorData) {
@@ -2271,6 +2277,7 @@ function copyAndPrepareSEPDocument(templateFile, destinationFolder, docName, jso
 						bodyM = Number(fromLookup.cmyk.m) || 0;
 						bodyY = Number(fromLookup.cmyk.y) || 0;
 						bodyK = Number(fromLookup.cmyk.k) || 0;
+						hasBodyCmyk = true;
 					}
 					bodyColorData = {
 						bodyColor: fromLookup.bodyColor || "#808080",
@@ -2287,25 +2294,18 @@ function copyAndPrepareSEPDocument(templateFile, destinationFolder, docName, jso
 						bodyM = Number(bodyColorFromXMP.cmyk.m) || 0;
 						bodyY = Number(bodyColorFromXMP.cmyk.y) || 0;
 						bodyK = Number(bodyColorFromXMP.cmyk.k) || 0;
-					} else {
-						bodyC = 0;
-						bodyM = 0;
-						bodyY = 0;
-						bodyK = 50;
+						hasBodyCmyk = true;
 					}
+					/* cmyk stays null without a real one, so opening the file does not paint it gray either. */
 					bodyColorData = {
 						bodyColor: bodyColorFromXMP.bodyColor || "#808080",
 						colorName: bodyNameForSwatch,
-						cmyk: { c: bodyC, m: bodyM, y: bodyY, k: bodyK },
+						cmyk: hasBodyCmyk ? { c: bodyC, m: bodyM, y: bodyY, k: bodyK } : null,
 						rgb: bodyColorFromXMP.rgb || { r: 128, g: 128, b: 128 }
 					};
 					sepXmp.setStructField("BodyColor", bodyColorData, true, false);
 				} else {
-					// Default when no bodyColorData (lookup) and no BodyColor in XMP
-					bodyC = 0;
-					bodyM = 0;
-					bodyY = 0;
-					bodyK = 50;
+					// No bodyColorData (lookup) and no BodyColor in XMP: record that, leave the swatch alone.
 					var defaultBodyColorData = {
 						bodyColor: "#808080",
 						colorName: bodyNameForSwatch,
@@ -2315,7 +2315,9 @@ function copyAndPrepareSEPDocument(templateFile, destinationFolder, docName, jso
 					sepXmp.setStructField("BodyColor", defaultBodyColorData, true, false);
 				}
 				// Update GARMENT swatch CMYK only (swatch name unchanged; $BODY no longer in template)
-				try {
+				if (!hasBodyCmyk) {
+					try { appendLeapSepLog("GARMENT swatch: no garment CMYK found (color code not in COLOR_CODE_LOOKUP) - CMYK left as it is"); } catch (eLogG) { }
+				} else try {
 					var garmentSwatchName = getChokeStrokeSwatchNameForDocument(sepDoc);
 					var garmentSwatch = sepDoc.swatches.getByName(garmentSwatchName);
 					if (garmentSwatch && garmentSwatch.color && garmentSwatch.color.typename === "SpotColor" && garmentSwatch.color.spot) {

@@ -70,7 +70,7 @@
 					<div *ngIf="selectionMode === 'profile' && showProfileList" class="add-separation-modal-list">
 						<div *ngIf="isLoading" class="add-separation-modal-empty">Loading profiles...</div>
 						<div *ngIf="!isLoading && filteredProfiles.length === 0" class="add-separation-modal-empty">
-							No matching profiles
+							{{ uniqueProfiles.length === 0 ? 'No profiles in Profiles.json - add them in Settings > Manage Profiles' : 'No matching profiles' }}
 						</div>
 						<button
 							*ngFor="let profileName of filteredProfiles; let i = index"

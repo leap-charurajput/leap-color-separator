@@ -13,9 +13,9 @@ import { flareInit } from './services/flare';
 	styleUrls: ['./app.component.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
-	private readonly panelVersion = '1.0.3';
+	private readonly panelVersion = '1.0.4';
 	/** Bump this string when you ship a new build (same format as before: "Mon DD, YYYY"). */
-	private readonly panelDeployDate = 'November 05, 2026';
+	private readonly panelDeployDate = 'December 04, 2026';
 	activeTab: number | null = 0;
 	selectedMenuOption: string | null = null;
 	documentRefreshKey = 0;
@@ -185,7 +185,7 @@ export class AppComponent implements OnInit, OnDestroy {
 	}
 
 	onTabChange(index: number): void {
-		const tabNames = ['Graphics', 'Separations', 'Plates'];
+		const tabNames = ['Graphics', 'Separations', 'Plates', 'Export'];
 		this.leapSepsLog.logClick('Tab: ' + (tabNames[index] ?? String(index)), { index });
 		this.activeTab = index;
 		this.selectedMenuOption = null;
